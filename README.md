@@ -19,3 +19,15 @@ For employees of Crimson Thread. Shows a red bar on Torn when addiction costs yo
 3. Open Torn and follow the setup box to add an API key.
 
 **What it shares:** about once a day, the script sends your Torn name, ID, the script version and the time to your company director's private list. Your API key is never shared. The director's own copy also saves the company's addiction numbers, which the director can already see in Torn, to that list.
+
+**What the API key is used for**
+
+| Key permission | What the script reads | Shared with the director? |
+| --- | --- | --- |
+| User: basic | Your Torn name and ID | Yes, in the daily check-in |
+| User: personalstats | How many times you have been to rehab | No |
+| User: icons | Whether you have the addiction icon | No |
+| User: log | Your rehab entries only | No |
+| Company: employees | Your company addiction number | No |
+
+The key is saved on your own device and only sent to Torn. The log permission could open your whole log, but the script only asks for rehab entries. On desktop you create a key with just these permissions. Torn PDA uses the key already in the app. You can delete a key at any time in your Torn preferences.
