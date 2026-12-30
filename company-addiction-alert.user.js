@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Company Addiction Alert
 // @namespace    torn-pda-company-addiction-alert
-// @version      0.2.3
+// @version      0.2.4
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -33,7 +33,7 @@
   // ---------------------------------------
 
   /* core:start */
-  const VERSION = '0.2.3';
+  const VERSION = '0.2.4';
   const DAY = 24 * 3600;
   const UPDATE_HOUR = 18; // companies update once a day at 18:00 TCT, which is UTC
   const GRACE = 15 * 60; // the update takes a few minutes, so the new numbers count from 18:15
@@ -97,6 +97,8 @@
   const onRehabPage = () => /page=rehab/.test(location.search);
   const checkEvery = () => (onRehabPage() ? 60 : CHECK_EVERY);
   const onCompanyPage = location.pathname === '/companies.php';
+  // The director opens this address once per device to enter the code. Nobody else is ever asked for it.
+  const askingForCode = onCompanyPage && new URLSearchParams(location.search).has('director');
 
   const store = typeof PDA_storage !== 'undefined' && PDA_storage
     ? { get: (key) => PDA_storage.get(key, null), set: (key, v) => PDA_storage.set(key, v) }
@@ -106,7 +108,7 @@
       };
 
   let state = {
-    company: null, // { update, at, addiction, director }, addiction null when you are not an employee
+    company: null, // { update, at, addiction, rows }, addiction null when you are not an employee
     checkedIn: 0,
     checkinTried: 0,
     seen: null, // { at, count } last lifetime rehab count
@@ -145,22 +147,10 @@
     return JSON.parse(await getText(`${CHECKIN_URL}?${new URLSearchParams(params)}`));
   }
 
-  // Torn's data should tell who the director is, but the company page itself says it too
-  let directorPage = false;
-  function isDirector() {
-    if (state.company && state.company.director) return true;
-    if (!directorPage && onCompanyPage) {
-      const home = document.querySelector('.content-wrapper') || document.body;
-      directorPage = /Position:?\s*Director\b|Change Director|Sell Company/i.test(home.textContent)
-        || Boolean(home.querySelector('.employee-list > li .fire, .employee-list > li input'));
-    }
-    return directorPage;
-  }
-
-  // Only employees check in, about once a day
+  // About once a day. The director has no addiction number, so only employees check in.
   async function checkIn(profile) {
     const now = nowSec();
-    if (!CHECKIN_URL || state.company.director || state.company.addiction === null) return;
+    if (!CHECKIN_URL || state.company.addiction === null) return;
     if (now - state.checkedIn < CHECKIN_EVERY || now - state.checkinTried < CHECKIN_RETRY) return;
     state.checkinTried = now;
     try {
@@ -179,6 +169,7 @@
         codeProblem = '';
       } else if (answer.error === 'wrong code') {
         code = '';
+        store.set('code', '');
         codeProblem = 'That code did not match. ';
       } else throw new Error('unexpected answer');
     } catch (e) {
@@ -202,7 +193,7 @@
 
   async function readCompany(id, update) {
     const known = state.company;
-    if (known && known.director !== undefined && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
+    if (known && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
     let rows;
     try {
       rows = (await api('company/employees')).employees || [];
@@ -211,9 +202,8 @@
       rows = [];
     }
     const me = rows.find((row) => row.id === id);
-    // Torn only shows wages to the director
     if (me && !me.effectiveness) throw new Error('your API key must be Limited Access or higher');
-    state.company = { update, at: nowSec(), addiction: me ? me.effectiveness.addiction : null, director: rows.some((row) => row.wage !== undefined), rows: rows.length };
+    state.company = { update, at: nowSec(), addiction: me ? me.effectiveness.addiction : null, rows: rows.length };
   }
 
   async function readLog(since) {
@@ -428,10 +418,10 @@
   function dataStatus() {
     if (state.problem) return `Torn data: ${state.problem}.`;
     if (!state.company) return 'Torn data: not checked yet.';
-    return `Torn data: ${state.company.rows === undefined ? '?' : state.company.rows} employees read, wages ${state.company.director ? 'included' : 'missing'}.`;
+    return `Torn data: ${state.company.rows === undefined ? '?' : state.company.rows} employees read.`;
   }
 
-  // Director only: asks once for the code from the Google Sheet
+  // Director only, at companies.php?director: asks once for the code from the Google Sheet
   function codeBox() {
     const box = document.createElement('div');
     box.className = 'caa-note';
@@ -502,13 +492,12 @@
     // Problems are only mentioned on the company page
     const askKey = !inPda && addiction === null && (!apiKey || state.badKey)
       && (onCompanyPage || !localStorage.getItem('caa-later'));
-    const director = CHECKIN_URL && onCompanyPage && isDirector();
-    if (director) {
+    if (CHECKIN_URL && onCompanyPage && code) {
       addStyle();
       readList();
       drawMarks();
     }
-    const askCode = director && !code && addiction === null && !askKey;
+    const askCode = CHECKIN_URL && askingForCode && !code && addiction === null && !askKey;
     const note = addiction === null && state.problem && onCompanyPage ? `Addiction check failed: ${state.problem}.` : '';
     const text = addiction !== null ? message(addiction) : askKey ? `Set up API key ${state.badKey}` : askCode ? `Set up code ${codeProblem}` : note;
     let bar = document.getElementById('caa-bar');
