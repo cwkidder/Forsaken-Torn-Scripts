@@ -18,4 +18,4 @@ For employees of Crimson Thread. Shows a red bar on Torn when addiction costs yo
 2. Open the install link and click Install. Updates install by themselves.
 3. Open Torn and follow the setup box to add an API key.
 
-**What it shares:** about once a day, the script sends your Torn name, ID, the script version and the time to your company director's private list. Your API key is never shared.
+**What it shares:** about once a day, the script sends your Torn name, ID, the script version and the time to your company director's private list. Your API key is never shared. The director's own copy also saves the company's addiction numbers, which the director can already see in Torn, to that list.

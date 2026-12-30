@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Crimson Thread Operations
 // @namespace    torn-pda-company-addiction-alert
-// @version      0.2.5
+// @version      0.2.6
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -33,7 +33,7 @@
   // ---------------------------------------
 
   /* core:start */
-  const VERSION = '0.2.5';
+  const VERSION = '0.2.6';
   const DAY = 24 * 3600;
   const UPDATE_HOUR = 18; // companies update once a day at 18:00 TCT, which is UTC
   const GRACE = 15 * 60; // the update takes a few minutes, so the new numbers count from 18:15
@@ -108,9 +108,11 @@
       };
 
   let state = {
-    company: null, // { update, at, addiction, rows }, addiction null when you are not an employee
+    company: null, // { update, at, addiction, rows, staff }, addiction null when you are not an employee
     checkedIn: 0,
     checkinTried: 0,
+    reported: '', // last addiction list the director's copy sent
+    reportTried: 0,
     seen: null, // { at, count } last lifetime rehab count
     bases: {}, // { companyUpdate: lifetime rehabs at that time }
     page: null, // { at, left, count } from the rehab page
@@ -159,6 +161,20 @@
     } catch (e) { /* try again in an hour */ }
   }
 
+  // Director only: everyone's addiction, once per company update or when a number changes
+  async function reportAddiction() {
+    const { update, staff } = state.company;
+    if (!CHECKIN_URL || !code || !staff || !staff.length) return;
+    const report = JSON.stringify(staff);
+    const now = nowSec();
+    if (state.reported === `${update} ${report}` || now - state.reportTried < 600) return;
+    state.reportTried = now;
+    try {
+      const answer = await sheet({ code, update, report });
+      if (answer.ok) state.reported = `${update} ${report}`;
+    } catch (e) { /* try again in ten minutes */ }
+  }
+
   async function readList() {
     if (readingList || !code || (list && nowSec() - list.at < CHECK_EVERY)) return;
     readingList = true;
@@ -167,6 +183,7 @@
       if (answer.seen) {
         list = { at: nowSec(), seen: answer.seen };
         codeProblem = '';
+        if (state.company && !state.company.staff) check(true);
       } else if (answer.error === 'wrong code') {
         code = '';
         store.set('code', '');
@@ -193,7 +210,7 @@
 
   async function readCompany(id, update) {
     const known = state.company;
-    if (known && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
+    if (known && (!code || known.staff) && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
     let rows;
     try {
       rows = (await api('company/employees')).employees || [];
@@ -204,6 +221,8 @@
     const me = rows.find((row) => row.id === id);
     if (me && !me.effectiveness) throw new Error('your API key must be Limited Access or higher');
     state.company = { update, at: nowSec(), addiction: me ? me.effectiveness.addiction : null, rows: rows.length };
+    // Only the director's copy keeps everyone's numbers, for the director's sheet
+    if (code) state.company.staff = rows.filter((row) => row.id !== id && row.effectiveness).map((row) => [row.id, row.name, row.effectiveness.addiction]);
   }
 
   async function readLog(since) {
@@ -254,6 +273,7 @@
     state.problem = '';
     state.badKey = false;
     await checkIn(user.profile);
+    await reportAddiction();
   }
 
   // Other open Torn tabs may have checked since this one last did
@@ -345,7 +365,7 @@
 
   // Torn's API rules ask for this table wherever a script asks for a key
   const TERMS = [
-    ['Data storage', 'Addiction data: only in this browser. Check-in: persistent, until the director deletes it'],
+    ['Data storage', 'Addiction data: only in this browser. Check-in: persistent, until the director deletes it. The director\'s own copy also saves the company\'s addiction numbers to the director\'s private sheet'],
     ['Data sharing', 'Your company director: your name, ID, script version and last check-in time'],
     ['Purpose of use', 'Other: rehab reminder, and showing the director who has the script installed'],
     ['Key storage & sharing', 'Stored in this browser / Used only for automation. Never shared'],
