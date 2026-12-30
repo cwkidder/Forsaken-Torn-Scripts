@@ -2,9 +2,9 @@
 
 Scripts for [Torn](https://www.torn.com), for Torn PDA and desktop browsers.
 
-## Company Addiction Alert
+## Crimson Thread Operations
 
-Shows a red bar on Torn when addiction costs you 10 or more effectiveness at your company. The bar goes away after a full rehab.
+For employees of Crimson Thread. Shows a red bar on Torn when addiction costs you 10 or more effectiveness at your company. The bar goes away after a full rehab.
 
 **Install link:** https://raw.githubusercontent.com/cwkidder/Forsaken-Torn-Scripts/main/company-addiction-alert.user.js
 

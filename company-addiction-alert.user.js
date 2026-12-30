@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Company Addiction Alert
+// @name         Crimson Thread Operations
 // @namespace    torn-pda-company-addiction-alert
-// @version      0.2.4
+// @version      0.2.5
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -33,7 +33,7 @@
   // ---------------------------------------
 
   /* core:start */
-  const VERSION = '0.2.4';
+  const VERSION = '0.2.5';
   const DAY = 24 * 3600;
   const UPDATE_HOUR = 18; // companies update once a day at 18:00 TCT, which is UTC
   const GRACE = 15 * 60; // the update takes a few minutes, so the new numbers count from 18:15
@@ -85,7 +85,7 @@
   // Torn PDA fills in the key here. On desktop you enter one once and it stays in your browser.
   const PDA_KEY = '###PDA-APIKEY###';
   const inPda = typeof PDA_httpGet === 'function';
-  const KEY_PAGE = 'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=Company%20Addiction%20Alert&user=basic,personalstats,icons,log&company=employees';
+  const KEY_PAGE = 'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=Crimson%20Thread%20Operations&user=basic,personalstats,icons,log&company=employees';
   let apiKey = inPda ? PDA_KEY : localStorage.getItem('caa-key') || '';
   const REHAB_LOG = 6005;
   const BRAIN_ICONS = [57, 58, 59, 60, 61];
@@ -404,7 +404,7 @@
       render();
     });
     box.append(
-      state.badKey ? 'Torn did not accept your API key. ' : 'The company addiction alert needs your Torn API key. ',
+      state.badKey ? 'Torn did not accept your API key. ' : 'Crimson Thread Operations needs your Torn API key. ',
       link,
       ', then paste it here. It is saved in this browser and only sent to Torn. Your company director can see that you have this script installed.',
       form,
@@ -520,7 +520,7 @@
     bar.dataset.text = text;
     const title = document.createElement('div');
     title.className = 'caa-title';
-    title.textContent = askKey || askCode ? 'COMPANY ADDICTION ALERT SETUP' : TITLE;
+    title.textContent = askKey || askCode ? 'CRIMSON THREAD OPERATIONS SETUP' : TITLE;
     const line = askKey ? keyBox() : askCode ? codeBox() : document.createElement('div');
     if (!askKey && !askCode) line.className = note ? 'caa-note' : 'caa-line';
     if (askKey || askCode) { /* the box is ready */ } else if (note) line.textContent = note;
