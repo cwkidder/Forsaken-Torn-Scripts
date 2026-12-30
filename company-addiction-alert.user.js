@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Crimson Thread Operations
 // @namespace    torn-pda-company-addiction-alert
-// @version      0.2.6
+// @version      0.2.7
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -33,7 +33,7 @@
   // ---------------------------------------
 
   /* core:start */
-  const VERSION = '0.2.6';
+  const VERSION = '0.2.7';
   const DAY = 24 * 3600;
   const UPDATE_HOUR = 18; // companies update once a day at 18:00 TCT, which is UTC
   const GRACE = 15 * 60; // the update takes a few minutes, so the new numbers count from 18:15
@@ -129,6 +129,8 @@
   let code = ''; // the director's code, only on the director's own devices
   let codeProblem = '';
   let readingList = false;
+  let sheetStatus = 'not checked yet'; // shown to the director on the status page
+  let statusRun = false; // the status page checks everything once, without waiting
 
   async function getText(url) {
     if (inPda) return (await PDA_httpGet(url)).responseText;
@@ -164,15 +166,25 @@
   // Director only: everyone's addiction, once per company update or when a number changes
   async function reportAddiction() {
     const { update, staff } = state.company;
-    if (!CHECKIN_URL || !code || !staff || !staff.length) return;
+    if (!CHECKIN_URL || !code || !staff) return;
+    if (!staff.length) {
+      sheetStatus = 'nothing sent, because Torn gave no employee numbers';
+      return;
+    }
     const report = JSON.stringify(staff);
     const now = nowSec();
-    if (state.reported === `${update} ${report}` || now - state.reportTried < 600) return;
+    if (!statusRun && (state.reported === `${update} ${report}` || now - state.reportTried < 600)) return;
     state.reportTried = now;
     try {
       const answer = await sheet({ code, update, report });
-      if (answer.ok) state.reported = `${update} ${report}`;
-    } catch (e) { /* try again in ten minutes */ }
+      if (answer.ok) {
+        state.reported = `${update} ${report}`;
+        sheetStatus = `Addiction tab saved with ${staff.length} employees`;
+      } else if (answer.seen) sheetStatus = 'Google is still running the old code. In Manage deployments, edit the deployment and choose "New version"';
+      else sheetStatus = `Google refused it: ${answer.error}`;
+    } catch (e) { // try again in ten minutes
+      sheetStatus = `Google did not send a usable answer (${e.message || e})`;
+    }
   }
 
   async function readList() {
@@ -210,7 +222,7 @@
 
   async function readCompany(id, update) {
     const known = state.company;
-    if (known && (!code || known.staff) && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
+    if (known && !statusRun && (!code || known.staff) && known.update === update && nowSec() - known.at < COMPANY_EVERY) return;
     let rows;
     try {
       rows = (await api('company/employees')).employees || [];
@@ -222,7 +234,7 @@
     if (me && !me.effectiveness) throw new Error('your API key must be Limited Access or higher');
     state.company = { update, at: nowSec(), addiction: me ? me.effectiveness.addiction : null, rows: rows.length };
     // Only the director's copy keeps everyone's numbers, for the director's sheet
-    if (code) state.company.staff = rows.filter((row) => row.id !== id && row.effectiveness).map((row) => [row.id, row.name, row.effectiveness.addiction]);
+    if (code) state.company.staff = rows.filter((row) => row.id !== id && row.effectiveness).map((row) => [row.id, row.name, Number(row.effectiveness.addiction) || 0]);
   }
 
   async function readLog(since) {
@@ -518,7 +530,8 @@
       drawMarks();
     }
     const askCode = CHECKIN_URL && askingForCode && !code && addiction === null && !askKey;
-    const note = addiction === null && state.problem && onCompanyPage ? `Addiction check failed: ${state.problem}.` : '';
+    const status = CHECKIN_URL && askingForCode && code ? `Version ${VERSION}. ${dataStatus()} Google Sheet: ${sheetStatus}.` : '';
+    const note = status || (addiction === null && state.problem && onCompanyPage ? `Addiction check failed: ${state.problem}.` : '');
     const text = addiction !== null ? message(addiction) : askKey ? `Set up API key ${state.badKey}` : askCode ? `Set up code ${codeProblem}` : note;
     let bar = document.getElementById('caa-bar');
     if (!text) {
@@ -529,8 +542,8 @@
     if (!home) return;
     addStyle();
     if (bar && bar.dataset.text === text) {
-      const status = bar.querySelector('.caa-status');
-      if (status) status.textContent = dataStatus();
+      const hint = bar.querySelector('.caa-status');
+      if (hint) hint.textContent = dataStatus();
       fit(bar);
       return;
     }
@@ -540,7 +553,7 @@
     bar.dataset.text = text;
     const title = document.createElement('div');
     title.className = 'caa-title';
-    title.textContent = askKey || askCode ? 'CRIMSON THREAD OPERATIONS SETUP' : TITLE;
+    title.textContent = status ? 'CRIMSON THREAD OPERATIONS STATUS' : askKey || askCode ? 'CRIMSON THREAD OPERATIONS SETUP' : TITLE;
     const line = askKey ? keyBox() : askCode ? codeBox() : document.createElement('div');
     if (!askKey && !askCode) line.className = note ? 'caa-note' : 'caa-line';
     if (askKey || askCode) { /* the box is ready */ } else if (note) line.textContent = note;
@@ -555,8 +568,8 @@
     }
     bar.append(title, line);
     home.prepend(bar);
-    const status = bar.querySelector('.caa-status');
-    if (status) status.textContent = dataStatus();
+    const hint = bar.querySelector('.caa-status');
+    if (hint) hint.textContent = dataStatus();
     fit(bar);
   }
 
@@ -610,7 +623,10 @@
     } catch (e) { /* the box will ask for it */ }
     render();
     let pageRead = onRehabPage() && readRehabPage();
-    check(pageRead);
+    statusRun = askingForCode && Boolean(code);
+    check(pageRead || statusRun).then(() => {
+      statusRun = false;
+    });
     setInterval(() => {
       render(); // Torn redraws parts of its pages, which can remove the bar
       if (!pageRead && onRehabPage() && readRehabPage()) {
