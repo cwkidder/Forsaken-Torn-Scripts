@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Crimson Thread Operations
 // @namespace    torn-pda-company-addiction-alert
-// @version      0.2.7
+// @version      1.0.0
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -20,31 +20,23 @@
   if (window.top !== window.self || window.__companyAddictionAlert) return;
   window.__companyAddictionAlert = true;
 
-  // ---- Things you may want to change ----
-  const LIMIT = -10; // the bar shows at this addiction or worse
+  const LIMIT = -10;
   const TITLE = 'ACTION REQUIRED';
   const message = (addiction) => `You are at ${addiction} addiction. I need you to go to rehab.`;
-  const PREVIEW = 0; // set to -24 to see the bar without being addicted, then back to 0
-  const INSTALLED_DAYS = 3; // days without a check-in before a check mark turns into an X
-  const SPEED = 25; // pixels per second, only used when the message is too long to fit
-  // The director's private check-in list. Once a day this sends your Torn name, ID, this script's
-  // version and the time, so the director can see who has it installed. Never your API key.
+  const INSTALLED_DAYS = 3;
+  const SPEED = 25;
   const CHECKIN_URL = 'https://script.google.com/macros/s/AKfycbwkcvcXL-8yCOAef9soT4NfkTd3XZOq4ASU7S6z2VOyxVQ2Y7Y68fGocYdQjWPApNy6/exec';
-  // ---------------------------------------
 
-  /* core:start */
-  const VERSION = '0.2.7';
+  const VERSION = '1.0.0';
   const DAY = 24 * 3600;
-  const UPDATE_HOUR = 18; // companies update once a day at 18:00 TCT, which is UTC
-  const GRACE = 15 * 60; // the update takes a few minutes, so the new numbers count from 18:15
+  const UPDATE_HOUR = 18;
+  const GRACE = 15 * 60;
 
-  // The latest 18:00 TCT at or before this time
   function lastUpdate(now) {
     const today = Math.floor(now / DAY) * DAY + UPDATE_HOUR * 3600;
     return now >= today ? today : today - DAY;
   }
 
-  // How much of the addiction a logged rehab removed, in percent, or null when the log doesn't say
   function rehabPercent(entry) {
     for (const [key, value] of Object.entries(entry.data || {})) {
       const n = parseFloat(value);
@@ -54,17 +46,11 @@
     return match ? parseFloat(match[1]) : null;
   }
 
-  // Rehabs still needed for a full recovery, from the numbers behind the rehab page's slider
   function rehabsLeft(percentages) {
     if (!percentages || typeof percentages !== 'object') return null;
     return Math.max(0, ...Object.keys(percentages).map(Number).filter(Number.isFinite));
   }
 
-  // f: { addiction, since, log, count, base, page, brain }
-  //   log    rehab log entries, or null when the key can't read logs
-  //   count  lifetime rehabs now, base = lifetime rehabs at the last company update
-  //   page   { at, left, count } last seen on the rehab page, or null
-  //   brain  whether Torn still shows the addiction icon
   function needsRehab(f) {
     if (!(f.addiction <= LIMIT)) return false;
     if (f.log) {
@@ -78,11 +64,9 @@
     if (f.page && f.page.at >= f.since) return f.page.left - (f.count - f.page.count) > 0;
     return f.brain;
   }
-  // Whether someone's script checked in recently enough to count as installed
-  const isInstalled = (seenAt, now) => Boolean(seenAt) && now - seenAt < INSTALLED_DAYS * DAY;
-  /* core:end */
 
-  // Torn PDA fills in the key here. On desktop you enter one once and it stays in your browser.
+  const isInstalled = (seenAt, now) => Boolean(seenAt) && now - seenAt < INSTALLED_DAYS * DAY;
+
   const PDA_KEY = '###PDA-APIKEY###';
   const inPda = typeof PDA_httpGet === 'function';
   const KEY_PAGE = 'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=Crimson%20Thread%20Operations&user=basic,personalstats,icons,log&company=employees';
@@ -97,7 +81,6 @@
   const onRehabPage = () => /page=rehab/.test(location.search);
   const checkEvery = () => (onRehabPage() ? 60 : CHECK_EVERY);
   const onCompanyPage = location.pathname === '/companies.php';
-  // The director opens this address once per device to enter the code. Nobody else is ever asked for it.
   const askingForCode = onCompanyPage && new URLSearchParams(location.search).has('director');
 
   const store = typeof PDA_storage !== 'undefined' && PDA_storage
@@ -108,29 +91,29 @@
       };
 
   let state = {
-    company: null, // { update, at, addiction, rows, staff }, addiction null when you are not an employee
+    company: null,
     checkedIn: 0,
     checkinTried: 0,
-    reported: '', // last addiction list the director's copy sent
+    reported: '',
     reportTried: 0,
-    seen: null, // { at, count } last lifetime rehab count
-    bases: {}, // { companyUpdate: lifetime rehabs at that time }
-    page: null, // { at, left, count } from the rehab page
+    seen: null,
+    bases: {},
+    page: null,
     noLogUntil: 0,
     checked: 0,
-    show: null, // { update, addiction } while the bar should be up
+    show: null,
     problem: '',
     badKey: false,
   };
   let checking = null;
-  let pageLeft = null; // newest rehab page reading, waiting for a rehab count
+  let pageLeft = null;
 
-  let list = null; // { at, seen: { tornId: lastSeen } } from the director's sheet
-  let code = ''; // the director's code, only on the director's own devices
+  let list = null;
+  let code = '';
   let codeProblem = '';
   let readingList = false;
-  let sheetStatus = 'not checked yet'; // shown to the director on the status page
-  let statusRun = false; // the status page checks everything once, without waiting
+  let sheetStatus = 'not checked yet';
+  let statusRun = false;
 
   async function getText(url) {
     if (inPda) return (await PDA_httpGet(url)).responseText;
@@ -151,7 +134,6 @@
     return JSON.parse(await getText(`${CHECKIN_URL}?${new URLSearchParams(params)}`));
   }
 
-  // About once a day. The director has no addiction number, so only employees check in.
   async function checkIn(profile) {
     const now = nowSec();
     if (!CHECKIN_URL || state.company.addiction === null) return;
@@ -160,10 +142,9 @@
     try {
       const answer = await sheet({ id: profile.id, name: profile.name, version: VERSION });
       if (answer.ok) state.checkedIn = now;
-    } catch (e) { /* try again in an hour */ }
+    } catch (e) {}
   }
 
-  // Director only: everyone's addiction, once per company update or when a number changes
   async function reportAddiction() {
     const { update, staff } = state.company;
     if (!CHECKIN_URL || !code || !staff) return;
@@ -182,7 +163,7 @@
         sheetStatus = `Addiction tab saved with ${staff.length} employees`;
       } else if (answer.seen) sheetStatus = 'Google is still running the old code. In Manage deployments, edit the deployment and choose "New version"';
       else sheetStatus = `Google refused it: ${answer.error}`;
-    } catch (e) { // try again in ten minutes
+    } catch (e) {
       sheetStatus = `Google did not send a usable answer (${e.message || e})`;
     }
   }
@@ -202,7 +183,7 @@
         codeProblem = 'That code did not match. ';
       } else throw new Error('unexpected answer');
     } catch (e) {
-      list = { at: nowSec(), seen: list ? list.seen : null }; // wait before the next try
+      list = { at: nowSec(), seen: list ? list.seen : null };
     }
     readingList = false;
     render();
@@ -227,13 +208,12 @@
     try {
       rows = (await api('company/employees')).employees || [];
     } catch (e) {
-      if (e.code !== 7) throw e; // 7: not in a company
+      if (e.code !== 7) throw e;
       rows = [];
     }
     const me = rows.find((row) => row.id === id);
     if (me && !me.effectiveness) throw new Error('your API key must be Limited Access or higher');
     state.company = { update, at: nowSec(), addiction: me ? me.effectiveness.addiction : null, rows: rows.length };
-    // Only the director's copy keeps everyone's numbers, for the director's sheet
     if (code) state.company.staff = rows.filter((row) => row.id !== id && row.effectiveness).map((row) => [row.id, row.name, Number(row.effectiveness.addiction) || 0]);
   }
 
@@ -243,7 +223,7 @@
       const body = await api(`user/log?log=${REHAB_LOG}&from=${since}&limit=100`);
       return Array.isArray(body.log) ? body.log : Object.values(body.log || {});
     } catch (e) {
-      if (e.code === 16) state.noLogUntil = nowSec() + DAY; // this key can't read logs
+      if (e.code === 16) state.noLogUntil = nowSec() + DAY;
       return null;
     }
   }
@@ -254,7 +234,6 @@
     const now = nowSec();
     const count = user.personalstats.drugs.rehabilitations.amount;
 
-    // Remember the rehab count each company update started with
     const newest = lastUpdate(now);
     if (state.bases[newest] === undefined) {
       const recent = state.seen && state.seen.at > newest - DAY;
@@ -288,12 +267,11 @@
     await reportAddiction();
   }
 
-  // Other open Torn tabs may have checked since this one last did
   async function reload() {
     try {
       const saved = await store.get('state');
       if (saved) state = { ...state, ...saved };
-    } catch (e) { /* keep what we have */ }
+    } catch (e) {}
   }
 
   function check(force) {
@@ -307,7 +285,7 @@
         await runCheck();
       } catch (e) {
         state.problem = e.message || String(e);
-        state.badKey = e.code === 2; // Torn doesn't know this key
+        state.badKey = e.code === 2;
       }
       try {
         await store.set('state', state);
@@ -321,7 +299,6 @@
     return checking;
   }
 
-  // Torn's own color variables, so the bar follows its light and dark mode
   const CSS = `
     #caa-bar{box-sizing:border-box;margin:6px 0;overflow:hidden;border:1px solid var(--default-panel-divider-outer-side-color,#222);border-radius:5px;background:var(--default-bg-panel-color,#333);font-family:Arial,sans-serif;text-align:left}
     #caa-bar .caa-title{padding:0 8px;background:linear-gradient(#555,#333);color:#fff;font-size:12px;font-weight:700;line-height:22px}
@@ -353,7 +330,6 @@
     document.head.append(style);
   }
 
-  // Rolls the message only when it is wider than the box. A second copy makes the loop seamless.
   function fit(bar) {
     const line = bar.querySelector('.caa-line');
     if (!line || !line.clientWidth) return;
@@ -375,7 +351,6 @@
     }
   }
 
-  // Torn's API rules ask for this table wherever a script asks for a key
   const TERMS = [
     ['Data storage', 'Addiction data: only in this browser. Check-in: persistent, until the director deletes it. The director\'s own copy also saves the company\'s addiction numbers to the director\'s private sheet'],
     ['Data sharing', 'Your company director: your name, ID, script version and last check-in time'],
@@ -396,7 +371,6 @@
     return table;
   }
 
-  // Desktop only: asks for an API key once. "Not now" hides it everywhere but the company page.
   function keyBox() {
     const box = document.createElement('div');
     box.className = 'caa-note';
@@ -446,14 +420,12 @@
     return box;
   }
 
-  // One line that shows whether Torn's data is coming through, for fixing problems
   function dataStatus() {
     if (state.problem) return `Torn data: ${state.problem}.`;
     if (!state.company) return 'Torn data: not checked yet.';
     return `Torn data: ${state.company.rows === undefined ? '?' : state.company.rows} employees read.`;
   }
 
-  // Director only, at companies.php?director: asks once for the code from the Google Sheet
   function codeBox() {
     const box = document.createElement('div');
     box.className = 'caa-note';
@@ -482,7 +454,6 @@
     return box;
   }
 
-  // Marks sit on top of the row, so Torn's own layout never moves
   function drawMarks() {
     const rows = list && list.seen ? document.querySelectorAll('.employee-list > li[data-user]') : [];
     for (const row of rows) {
@@ -506,7 +477,6 @@
       number.selectNodeContents(value);
       const right = number.getBoundingClientRect().right;
       const line = value.getBoundingClientRect();
-      // Phone: between the bolts and the number. Desktop: just after the name banner.
       let left = right - 47;
       if (box.width >= 500) {
         const ends = [...cell.querySelectorAll('img, [class*="honor"], a')].map((el) => el.getBoundingClientRect()).filter((b) => b.width).map((b) => b.right);
@@ -518,10 +488,7 @@
   }
 
   function render() {
-    // A saved verdict only counts until the next company update
-    const current = state.show && state.show.update === lastUpdate(nowSec() - GRACE) ? state.show.addiction : null;
-    const addiction = PREVIEW || current;
-    // Problems are only mentioned on the company page
+    const addiction = state.show && state.show.update === lastUpdate(nowSec() - GRACE) ? state.show.addiction : null;
     const askKey = !inPda && addiction === null && (!apiKey || state.badKey)
       && (onCompanyPage || !localStorage.getItem('caa-later'));
     if (CHECKIN_URL && onCompanyPage && code) {
@@ -556,8 +523,8 @@
     title.textContent = status ? 'CRIMSON THREAD OPERATIONS STATUS' : askKey || askCode ? 'CRIMSON THREAD OPERATIONS SETUP' : TITLE;
     const line = askKey ? keyBox() : askCode ? codeBox() : document.createElement('div');
     if (!askKey && !askCode) line.className = note ? 'caa-note' : 'caa-line';
-    if (askKey || askCode) { /* the box is ready */ } else if (note) line.textContent = note;
-    else {
+    if (note && !askKey && !askCode) line.textContent = note;
+    else if (!askKey && !askCode) {
       const roll = document.createElement('span');
       roll.className = 'caa-roll';
       const words = document.createElement('span');
@@ -578,9 +545,7 @@
     if (left !== null) pageLeft = { at: nowSec(), left };
   }
 
-  // Torn's rehab page asks the server how much addiction is left. Listen to those answers, never send any.
   function watchRehab() {
-    // Firefox keeps scripts away from the page's own functions. There the one minute check has to do.
     if (navigator.userAgent.includes('Firefox')) return;
     const page = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window;
     const proto = page.XMLHttpRequest.prototype;
@@ -596,9 +561,8 @@
           if (/step=checkAddiction/.test(call)) {
             try {
               notePage(JSON.parse(this.responseText).percentages);
-            } catch (e) { /* not the answer we know */ }
+            } catch (e) {}
           }
-          // Torn's API can be about half a minute behind
           setTimeout(() => check(true), 3000);
           setTimeout(() => check(true), 40000);
         });
@@ -612,7 +576,7 @@
     if (!slider) return false;
     try {
       notePage(JSON.parse(slider.dataset.percentages));
-    } catch (e) { /* not the slider we know */ }
+    } catch (e) {}
     return true;
   }
 
@@ -620,7 +584,7 @@
     await reload();
     try {
       code = (await store.get('code')) || '';
-    } catch (e) { /* the box will ask for it */ }
+    } catch (e) {}
     render();
     let pageRead = onRehabPage() && readRehabPage();
     statusRun = askingForCode && Boolean(code);
@@ -628,7 +592,7 @@
       statusRun = false;
     });
     setInterval(() => {
-      render(); // Torn redraws parts of its pages, which can remove the bar
+      render();
       if (!pageRead && onRehabPage() && readRehabPage()) {
         pageRead = true;
         check(true);
