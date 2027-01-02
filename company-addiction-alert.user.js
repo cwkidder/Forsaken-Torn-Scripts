@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Crimson Thread Operations
 // @namespace    torn-pda-company-addiction-alert
-// @version      1.0.0
+// @version      1.0.1
 // @description  Tells a company employee to go to rehab when addiction costs them 10 or more effectiveness. Lets the company director know it is installed.
 // @match        https://www.torn.com/*
 // @run-at       document-end
@@ -27,7 +27,7 @@
   const SPEED = 25;
   const CHECKIN_URL = 'https://script.google.com/macros/s/AKfycbwkcvcXL-8yCOAef9soT4NfkTd3XZOq4ASU7S6z2VOyxVQ2Y7Y68fGocYdQjWPApNy6/exec';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const DAY = 24 * 3600;
   const UPDATE_HOUR = 18;
   const GRACE = 15 * 60;
@@ -76,7 +76,7 @@
   const CHECK_EVERY = 5 * 60;
   const COMPANY_EVERY = 3600;
   const CHECKIN_EVERY = 20 * 3600;
-  const CHECKIN_RETRY = 3600;
+  const CHECKIN_RETRY = 10 * 60;
   const nowSec = () => Math.floor(Date.now() / 1000);
   const onRehabPage = () => /page=rehab/.test(location.search);
   const checkEvery = () => (onRehabPage() ? 60 : CHECK_EVERY);
@@ -94,6 +94,7 @@
     company: null,
     checkedIn: 0,
     checkinTried: 0,
+    checkinProblem: '',
     reported: '',
     reportTried: 0,
     seen: null,
@@ -122,6 +123,7 @@
       GM_xmlhttpRequest({
         method: 'GET',
         url,
+        anonymous: true,
         timeout: 30000,
         onload: (response) => resolve(response.responseText),
         onerror: () => reject(new Error('could not connect')),
@@ -131,7 +133,12 @@
   }
 
   async function sheet(params) {
-    return JSON.parse(await getText(`${CHECKIN_URL}?${new URLSearchParams(params)}`));
+    const text = await getText(`${CHECKIN_URL}?${new URLSearchParams(params)}`);
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error('Google sent a page instead of an answer');
+    }
   }
 
   async function checkIn(profile) {
@@ -142,7 +149,10 @@
     try {
       const answer = await sheet({ id: profile.id, name: profile.name, version: VERSION });
       if (answer.ok) state.checkedIn = now;
-    } catch (e) {}
+      state.checkinProblem = answer.ok ? '' : `Google refused it: ${answer.error}`;
+    } catch (e) {
+      state.checkinProblem = e.message || String(e);
+    }
   }
 
   async function reportAddiction() {
@@ -498,7 +508,10 @@
     }
     const askCode = CHECKIN_URL && askingForCode && !code && addiction === null && !askKey;
     const status = CHECKIN_URL && askingForCode && code ? `Version ${VERSION}. ${dataStatus()} Google Sheet: ${sheetStatus}.` : '';
-    const note = status || (addiction === null && state.problem && onCompanyPage ? `Addiction check failed: ${state.problem}.` : '');
+    const failure = state.problem
+      ? `Addiction check failed: ${state.problem}.`
+      : state.checkinProblem && `Check-in with your director failed: ${state.checkinProblem}. It will try again in about 10 minutes.`;
+    const note = status || (addiction === null && onCompanyPage && failure) || '';
     const text = addiction !== null ? message(addiction) : askKey ? `Set up API key ${state.badKey}` : askCode ? `Set up code ${codeProblem}` : note;
     let bar = document.getElementById('caa-bar');
     if (!text) {
